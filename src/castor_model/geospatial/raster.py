@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 
-from castor_model.splits import assign_spatial_block_ids
+from castor_model.evaluation.splits import assign_spatial_block_ids
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ def compute_slope_and_aspect(
     )
 
 
-def _block_mean_2d(array: np.ndarray, factor: int) -> np.ndarray:
+def block_mean_2d(array: np.ndarray, factor: int) -> np.ndarray:
     h, w = array.shape
     h_trim = (h // factor) * factor
     w_trim = (w // factor) * factor
@@ -168,13 +168,13 @@ def audit_local_landsat_scene(
     valid_frac = _block_valid_fraction(valid_land, factor)
     keep_cell = valid_frac >= float(spec_data["qa"]["min_valid_fraction_per_cell"])
 
-    cell_lst = _block_mean_2d(lst_clean, factor)
-    cell_ndvi = _block_mean_2d(ndvi_clean, factor)
-    cell_albedo = _block_mean_2d(albedo_clean, factor)
-    cell_dem = _block_mean_2d(dem_clean, factor)
-    cell_slope = _block_mean_2d(slope_clean, factor)
-    cell_asin = _block_mean_2d(asin_clean, factor)
-    cell_acos = _block_mean_2d(acos_clean, factor)
+    cell_lst = block_mean_2d(lst_clean, factor)
+    cell_ndvi = block_mean_2d(ndvi_clean, factor)
+    cell_albedo = block_mean_2d(albedo_clean, factor)
+    cell_dem = block_mean_2d(dem_clean, factor)
+    cell_slope = block_mean_2d(slope_clean, factor)
+    cell_asin = block_mean_2d(asin_clean, factor)
+    cell_acos = block_mean_2d(acos_clean, factor)
 
     keep_cell &= (
         np.isfinite(cell_lst)

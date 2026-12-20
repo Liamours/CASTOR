@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from castor_model.leak_guard import (
+from castor_model.evaluation.leakage import (
     assert_disjoint_group_folds,
     assert_expanding_window_order,
 )

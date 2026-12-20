@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from castor_model.history import celsius
+from castor_model.benchmarks.history import celsius
 
 
 def center(x):

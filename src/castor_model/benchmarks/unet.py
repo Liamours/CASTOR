@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from torchvision.models import resnet50
 
-from castor_model.dataset import _block_mean_2d
+from castor_model.geospatial.raster import block_mean_2d
 
 
 def stage(in_channels, out_channels):
@@ -76,7 +76,7 @@ def optical(scene, directory):
                 )
                 raw = src.read(1).astype(np.float32)
                 x = np.where(mask & (raw > 0), raw * 0.0000275 - 0.2, np.nan)
-                channels.append(_block_mean_2d(x, 3))
+                channels.append(block_mean_2d(x, 3))
     return np.stack(channels, axis=-1)
 
 

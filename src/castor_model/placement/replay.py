@@ -2,7 +2,7 @@
 
 from itertools import product
 
-from castor_model.stop_observations import (
+from castor_model.placement.exposure import (
     FACTS,
     FAIL,
     PASS,
@@ -17,9 +17,10 @@ BASE = "origin"
 
 def order(sites, rates, heat_only=False, upper=False, reverse_ties=False):
     key = "upper_rate" if upper else "lower_rate"
-    available = lambda k: (
-        bool(sites) and all(rates.get(i, {}).get(k) is not None for i in sites)
-    )
+
+    def available(k):
+        return bool(sites) and all(rates.get(i, {}).get(k) is not None for i in sites)
+
     demand = not heat_only and available("demand_rate")
     exposure = demand and available(key)
 
@@ -189,7 +190,7 @@ def replay(
         relevant = [o for o in options if len(effects[o[0]["slot"]]) > 1]
         fallback = policy == "castor" and not relevant
 
-        def select(option):
+        def select(option, priority=priority, clock=clock, fallback=fallback):
             a, (end, _, _, _) = option
             idx = priority.index(a["id"])
             standard = min(

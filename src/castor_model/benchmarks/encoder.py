@@ -7,6 +7,12 @@ from torch import nn
 
 
 class Features(nn.Module):
+    """Encode six-band patches using a supplied positional embedding.
+
+    Both initialization modes require encoder.pos_embed of shape (1, 785, 1024).
+    Pretrained mode also loads the encoder state from the same mapping.
+    """
+
     def __init__(self, weights, pretrained):
         super().__init__()
         self.patch_embed = nn.Module()
