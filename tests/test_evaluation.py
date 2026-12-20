@@ -25,6 +25,13 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tile_block_ids((25, 30), rows, -cols)
 
+    def test_noninteger_indices_are_rejected_on_both_axes(self):
+        valid = np.arange(3)
+        for invalid in (valid + 0.5, valid.astype(bool)):
+            for r, c in ((invalid, valid), (valid, invalid)):
+                with self.assertRaises(ValueError):
+                    tile_block_ids((3, 3), r, c)
+
     def test_full_tile_grid_matches_projected_blocks(self):
         from castor_model.evaluation.splits import assign_spatial_block_ids
 
