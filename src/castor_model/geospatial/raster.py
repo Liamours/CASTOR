@@ -53,8 +53,8 @@ def compute_slope_and_aspect(
 def tile_block_ids(shape, rows, columns):
     """Map 90 m pixels to 1 km blocks, with -1 outside the tile grid."""
     if (
-        not np.issubdtype(rows.dtype, np.integer)
-        or not np.issubdtype(columns.dtype, np.integer)
+        rows.dtype.kind not in "iu"
+        or columns.dtype.kind not in "iu"
         or rows.size == 0
         or rows.shape != columns.shape
         or rows.ndim != 1

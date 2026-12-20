@@ -27,7 +27,11 @@ class EvaluationTests(unittest.TestCase):
 
     def test_noninteger_indices_are_rejected_on_both_axes(self):
         valid = np.arange(3)
-        for invalid in (valid + 0.5, valid.astype(bool)):
+        for invalid in (
+            valid + 0.5,
+            valid.astype(bool),
+            valid.astype("timedelta64[ns]"),
+        ):
             for r, c in ((invalid, valid), (valid, invalid)):
                 with self.assertRaises(ValueError):
                     tile_block_ids((3, 3), r, c)
