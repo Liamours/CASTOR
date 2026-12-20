@@ -10,9 +10,30 @@ from castor_model.evaluation.splits import (
     make_expanding_year_split,
     make_spatial_group_kfold,
 )
+from castor_model.geospatial.raster import tile_block_ids
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_tile_margins_do_not_wrap_into_adjacent_rows(self):
+        rows = np.array([0, 23])
+        cols = np.array([2, 15])
+        blocks = tile_block_ids((25, 30), rows, cols)
+        self.assertTrue((blocks[:, :2] == -1).all())
+        self.assertTrue((blocks[:, 25:] == -1).all())
+        self.assertTrue((blocks[24] == -1).all())
+        np.testing.assert_array_equal(blocks[rows, cols], [4, 1])
+        with self.assertRaises(ValueError):
+            tile_block_ids((25, 30), rows, -cols)
+
+    def test_full_tile_grid_matches_projected_blocks(self):
+        from castor_model.evaluation.splits import assign_spatial_block_ids
+
+        rows, cols = np.indices((26, 37))
+        r, c = rows.ravel(), cols.ravel()
+        blocks = tile_block_ids(rows.shape, r, c)
+        expected = assign_spatial_block_ids(c * 90, (r.max() - r) * 90)
+        np.testing.assert_array_equal(blocks.ravel(), expected)
+
     def test_groups_stay_together(self):
         groups = np.repeat(np.arange(10), np.arange(1, 11))
         visits = np.zeros_like(groups)

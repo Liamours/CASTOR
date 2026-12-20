@@ -47,6 +47,8 @@ Use `compare(summaries)` to compare the projection with the static roof referenc
 
 Use a single service day per replay. Booking boundaries and the crew start time are minutes since midnight. Dates validate the returned scans. They do not advance the clock to another day. Keep the entire schedule within the same day.
 
+The trace reports travel, waiting and cost in staff-minutes. The start and finish clocks use elapsed minutes. A new scan purchase replaces the previous scan set for that site when the policy recomputes shared rates. Design each booking to contain the full comparison window it should represent.
+
 ### Policy comparison
 
 Sites with missing heat sort last in every priority order, even when exposure and demand are complete. Within each heat-availability group, exposure takes precedence when comparable rates exist for every site. Demand and heat break ties in that order. The heat policy bypasses passenger rates. The cost and CASTOR policies can choose a cheaper action ahead of the first site in that order.

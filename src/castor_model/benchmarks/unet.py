@@ -10,7 +10,7 @@ import torch
 from torch import nn
 from torchvision.models import resnet50
 
-from castor_model.geospatial.raster import block_mean_2d
+from castor_model.geospatial.raster import block_mean_2d, tile_block_ids
 
 
 def stage(in_channels, out_channels):
@@ -83,10 +83,9 @@ def optical(scene, directory):
 def tiles(data, train, val, test, cfg):
     r, c, group = (data[k] for k in ("row", "col", "block"))
     grid = optical(cfg["scene"], cfg["directory"])
-    rr0, cc0 = np.indices(grid.shape[:2])
-    stride = int((c.max() - c.min()) * 90 // 1000) + 1
-    blocks = (r.max() - rr0) * 90 // 1000 * stride + (cc0 - c.min()) * 90 // 1000
-    assert np.array_equal(blocks[r, c], group)
+    blocks = tile_block_ids(grid.shape[:2], r, c)
+    if not np.array_equal(blocks[r, c], group):
+        raise ValueError("Model blocks do not match the raster grid")
     x = grid[r[train], c[train]]
     assert np.isfinite(x).all()
     grid = np.nan_to_num((grid - x.mean(0)) / x.std(0))

@@ -50,6 +50,26 @@ def compute_slope_and_aspect(
     )
 
 
+def tile_block_ids(shape, rows, columns):
+    """Map 90 m pixels to 1 km blocks, with -1 outside the tile grid."""
+    if (
+        rows.size == 0
+        or rows.shape != columns.shape
+        or rows.ndim != 1
+        or min(rows.min(), columns.min()) < 0
+        or rows.max() >= shape[0]
+        or columns.max() >= shape[1]
+    ):
+        raise ValueError("Expected paired cell indices inside the raster")
+    y, x = np.ogrid[: shape[0], : shape[1]]
+    block_row = (int(rows.max()) - y) * 90 // 1000
+    block_col = (x - int(columns.min())) * 90 // 1000
+    stride = int(block_col[0, columns.max()]) + 1
+    # A column outside the stride would wrap into an adjacent block row.
+    inside = (block_row >= 0) & (block_col >= 0) & (block_col < stride)
+    return np.where(inside, block_row * stride + block_col, -1)
+
+
 def block_mean_2d(array: np.ndarray, factor: int) -> np.ndarray:
     h, w = array.shape
     h_trim = (h // factor) * factor
