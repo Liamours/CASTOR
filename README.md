@@ -1,6 +1,10 @@
 # CASTOR
 
-**Site screening and verification for shade at public transport stops**
+**ESCAPE UI 2026 · Insightnovation Essay Competition (IEC)**
+
+This repository contains the experimental code and technical documentation for the CASTOR competition submission. The project evaluates where to provide shade at public transport stops and which sites to inspect first.
+
+## Site screening and verification
 
 Which stops should a field team inspect when it has limited time? CASTOR studies how that choice changes with the way a satellite image is sampled, the dates available for analysis and the evidence still missing at each stop.
 
