@@ -45,7 +45,11 @@ Use `compare(summaries)` to compare the projection with the static roof referenc
 - **Movement** uses a mapping from ordered location pairs to nonnegative travel minutes. Include self-transitions and both directions to `origin`. Use positive staff-minute budgets, a positive crew size and a positive integer selection capacity. Setup uses staff-minutes. Travel and waiting use elapsed minutes.
 - **Evidence** is provided by `buy(slot)` only after a request. Return an `evidence` identifier and the revealed `facts`, with optional `actual` duration in elapsed minutes, `failed` flag and `scans`. Booked scans must cover the entire interval consecutively, including missed segments. Supply site, direction, date, start and end as required by `validate_booking`. Scan times use zero-padded hours and minutes.
 
+Use a single service day per replay. Booking boundaries and the crew start time are minutes since midnight. Dates validate the returned scans. They do not advance the clock to another day. Keep the entire schedule within the same day.
+
 ### Policy comparison
+
+Sites with missing heat sort last in every priority order, even when exposure and demand are complete. Within each heat-availability group, exposure takes precedence when comparable rates exist for every site. Demand and heat break ties in that order. The heat policy bypasses passenger rates. The cost and CASTOR policies can choose a cheaper action ahead of the first site in that order.
 
 | Policy | Choice among feasible actions |
 | --- | --- |

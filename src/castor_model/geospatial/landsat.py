@@ -280,7 +280,7 @@ def wri_local_90day_window(
     ref_years: Sequence[int],
     half_window_days: int = 45,
 ) -> dict[str, Any]:
-    """Compute WRI-style local 90-day window centered on circular median hottest date across reference years."""
+    """Build an inclusive window around the circular median of annual hottest dates."""
     by_year: dict[int, list[tuple[str, float]]] = defaultdict(list)
     for d_str, t_val in zip(dates, temps, strict=True):
         if t_val is None or not math.isfinite(float(t_val)):

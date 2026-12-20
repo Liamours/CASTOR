@@ -15,9 +15,11 @@ Compare sampling methods on the same candidate population and observation dates.
 
 [landsat.py](../src/castor_model/geospatial/landsat.py) converts Landsat Collection 2 Level-2 thermal digital numbers to degrees Celsius. Its `pool_cell_observations` function accepts records with `date`, `valid` and `lst_c`. Convert only once. The uncertainty summary below expects digital numbers.
 
+For seasonal filtering, `wri_local_90day_window` uses an inclusive window extending 45 days on either side of the centre by default. This spans 91 calendar days on the reference calendar. The month-day set also includes February 29 when it contains both February 28 and March 1. Choose reference years independently of the dates reserved for evaluation.
+
 ### Comparing shortlists
 
-Use ascending, unique numeric IDs and finite floating-point score vectors of equal length. Higher values have higher priority. This function accepts the caller's aligned vectors.
+Pass one-dimensional NumPy arrays of equal length. Use ascending, unique numeric IDs and finite floating-point scores. Higher values have higher priority. This function accepts the caller's aligned vectors.
 
 ```python
 from castor_model.screening.ranking import comparison, overlaps
