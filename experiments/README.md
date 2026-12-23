@@ -4,7 +4,7 @@ Each task has its own script. The scripts read the shared `ESCAPE-UI/data/` inpu
 
 | Task | Script | What it does |
 |---|---|---|
-| 1 `air_temperature_check` | `air_temperature_model.py` | Predicts air temperature in Kota Bandung and tests it on 1 km blocks left out of training, against three other methods. |
+| 1 `air_temperature_check` | `air_temperature_model.py` | Predicts air temperature in Kota Bandung from all seven listed datasets (189 multi-scale features, 0 dropped pixels) and tests it on 1 km blocks (unbuffered and 500 m buffered), against fair inner-CV-tuned surface temperature, land-cover linear, and Shandas et al. 2019 RF (+ coordinate-augmented RF) baselines. |
 | 2 `surface_temperature_gaps` | `surface_temperature_model.py` | Fills missing Landsat surface temperature in five cities, with a 90% interval per pixel. Tests: copied cloud shapes, 2 km blocks, the outline of the Banjarmasin gap, and a left-out city. |
 | 3 `shade_simulation` | `shade_substitute.py` | Fast substitute for SOLWEIG, tested on 1 km tiles left out of training. |
 | 3 `shade_simulation` | `planting_proposal.py` | Planting positions beside the road, for approval. It simulates nothing. |
@@ -44,7 +44,7 @@ The scripts were run with Python 3.12.16 on Windows, with these packages:
 | shapely | 2.2.0 |
 | scipy | 1.18.1 |
 | matplotlib | 3.11.2 |
-| lightgbm | 4.7.0 (Tasks 2, 3 and 4) |
+| lightgbm | 4.7.0 (Tasks 1, 2, 3 and 4) |
 | scikit-learn | 1.10.0 (Tasks 1, 2 and 4) |
 | pymoo | 0.6.2 (Task 11) |
 | umep | 0.0.1b47 (Task 3) |
