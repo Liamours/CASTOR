@@ -155,12 +155,12 @@ def main():
         f"10 times faster than SOLWEIG over the same hours (here {faster:.1f})",
         bool(t.tmrt_mae_c.mean() < 2 and t.shade_mae_h.mean() < 0.5 and faster >= 10),
     )
-    s = read("shade_simulation-*_substitute_days.csv")
+    s = read("shade_simulation-*_new_days.csv")
     tables["shade_days"] = s
     add(
         "Mean radiant temperature, new day",
         "SOLWEIG (a model; no field measurement exists)",
-        "one clear day",
+        "24 clear days; year and tiles left out together",
         "MAE (C), worst day",
         "",
         np.nan,
