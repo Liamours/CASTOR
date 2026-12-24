@@ -1,7 +1,7 @@
 """Task 12 (ground_truth_benchmarks): one table per part of CASTOR and a summary.
 
-Reads the score tables written by the other experiments and rebuilds every
-benchmark table, so no number is typed by hand.
+Reads the newest score table of each experiment up to ``--stamp`` and rebuilds
+every benchmark table, so no number is typed by hand.
 
     python experiments/benchmarks.py --analyses DIR --stamp YYMMDD
 """
@@ -9,6 +9,7 @@ benchmark table, so no number is typed by hand.
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -46,8 +47,12 @@ def main():
     sources = {}
 
     def read(name):
-        name = name.replace("*", a.stamp)
-        path = os.path.join(a.analyses, name)
+        head, tail = name.split("*")
+        found = sorted(glob.glob(os.path.join(a.analyses, name)))
+        # Stamps look like 261223 or 261223v3; the six digits are the date.
+        found = [f for f in found if os.path.basename(f)[len(head) :][:6] <= a.stamp]
+        path = max(found, key=lambda f: os.path.basename(f)[len(head) : -len(tail)])
+        name = os.path.basename(path)
         with open(path, "rb") as f:
             sources[name] = hashlib.sha256(f.read()).hexdigest()
         return pd.read_csv(path)
@@ -69,7 +74,8 @@ def main():
     }
     for test, name in label.items():
         v = s[s.test == test].set_index("method")
-        c = d[(d.test == test) & (d.against == "shandas_rf")].iloc[0]
+        forests = d[(d.test == test) & d.against.isin(["shandas_rf", "shandas_rf_xy"])]
+        c = forests.loc[forests.rmse_reduction.idxmin()]
         better = c.rmse_reduction >= 0.1 and c.rmse_reduction_low > 0
         add(
             f"Air temperature, {name}",
@@ -78,8 +84,9 @@ def main():
             "RMSE (C)",
             "surface temperature alone",
             v.rmse["surface_temp"],
-            "multi-scale random forest, Shandas et al. 2019",
-            v.rmse["shandas_rf"],
+            "multi-scale random forest, Shandas et al. 2019"
+            + (", with coordinates" if c.against.endswith("_xy") else ""),
+            v.rmse[c.against],
             v.rmse["ours"],
             c.rmse_reduction,
             c.rmse_reduction_low,
@@ -127,7 +134,7 @@ def main():
     t = s.groupby("tile")[["tmrt_mae_c", "shade_mae_h", "constant_mae_c"]].mean()
     q = read("shade_simulation-*_timing.csv")
     tables["shade_timing"] = q
-    best = q[q.threads == 1].groupby("method").total_s.min()
+    best = q[(q.threads == 1) & (q.hours == "07-17")].groupby("method").total_s.median()
     faster = best["SOLWEIG"] / best["substitute"]
     rng = np.random.default_rng(SEED)
     i = rng.integers(0, len(t), (2000, len(t)))
@@ -145,7 +152,7 @@ def main():
         1 - t.tmrt_mae_c.sum() / t.constant_mae_c.sum(),
         *np.quantile(cut, [0.025, 0.975]),
         f"MAE below 2 C; shade below 0.5 h (here {t.shade_mae_h.mean():.4f} h); "
-        f"10 times faster than SOLWEIG (here {faster:.1f})",
+        f"10 times faster than SOLWEIG over the same hours (here {faster:.1f})",
         bool(t.tmrt_mae_c.mean() < 2 and t.shade_mae_h.mean() < 0.5 and faster >= 10),
     )
     s = read("shade_simulation-*_substitute_days.csv")
@@ -171,23 +178,27 @@ def main():
     s = read("air_cooling_scenarios-*_scores.csv")
     tables["air_cooling"] = s
     v = s.set_index("method")
-    c = v.loc["invest"]
-    add(
-        "Cooling model",
-        "Heat Watch Bandung, 31 July 2022",
-        "1 km blocks",
-        "RMSE (C)",
-        "mean of the training blocks",
-        v.rmse["constant"],
-        "InVEST Urban Cooling",
-        v.rmse["invest"],
-        v.rmse["ours"],
-        c.ours_rmse_reduction,
-        c.reduction_low,
-        c.reduction_high,
-        "lower RMSE and higher Spearman than InVEST",
-        bool(c.reduction_low > 0 and c.gain_low > 0),
-    )
+    for model, end, part in (
+        ("ours", "", "Cooling model with position"),
+        ("ours_no_position", "_no_position", "Cooling model used for project effects"),
+    ):
+        c = v.loc["invest"]
+        add(
+            part,
+            "Heat Watch Bandung, 31 July 2022",
+            "1 km blocks",
+            "RMSE (C)",
+            "mean of the training blocks",
+            v.rmse["constant"],
+            "InVEST Urban Cooling",
+            v.rmse["invest"],
+            v.rmse[model],
+            c[f"{model}_rmse_reduction"],
+            c[f"reduction_low{end}"],
+            c[f"reduction_high{end}"],
+            "lower RMSE and higher Spearman than InVEST",
+            bool(c[f"reduction_low{end}"] > 0 and c[f"gain_low{end}"] > 0),
+        )
 
     # Tasks 7 and 8
     s = read("tree_carbon_scenarios-*_growth_check.csv")
@@ -253,21 +264,23 @@ def main():
     # Task 10
     s = read("degraded_conditions-*_cases.csv")
     tables["degraded_conditions"] = s
+    ours = s.allocator_loss_worst.max()
+    other = min(s.list_loss_worst.max(), s.original_loss_worst.max())
     add(
         "Missing data and wrong assumptions",
         "best plan made with full knowledge",
-        f"{len(s)} cases",
+        f"{len(s)} cases, same rules for refused sites and money left",
         "largest loss",
-        "keep the original plan",
+        "original plan",
         s.original_loss_worst.max(),
-        "none found for this setting",
+        f"none found for this setting; ranked list {s.list_loss_worst.max():.4f}",
         np.nan,
-        s.castor_loss_worst.max(),
-        1 - s.castor_loss_worst.max() / s.original_loss_worst.max(),
+        ours,
+        1 - ours / other,
         np.nan,
         np.nan,
-        "smaller largest loss than the original plan",
-        bool(s.castor_loss_worst.max() < s.original_loss_worst.max()),
+        "smaller largest loss than the ranked list and the original plan",
+        bool(ours < other - 1e-3),
     )
 
     stem = os.path.join(a.analyses, f"{TASK}-{a.stamp}")

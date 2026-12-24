@@ -1,20 +1,20 @@
-# Experiments for issues #1 to #6
+# Experiments for issues #1 to #9
 
 Each task has its own script. The scripts read the shared `ESCAPE-UI/data/` inputs and never write to them. Results go to `ESCAPE-UI/results/analyses/` and `ESCAPE-UI/results/inference/{task}/{city}/`, not to this repository.
 
 | Task | Script | What it does |
 |---|---|---|
 | 1 `air_temperature_check` | `air_temperature_model.py` | Predicts air temperature in Kota Bandung from all seven listed datasets (189 multi-scale features, 0 dropped pixels) and tests it on 1 km blocks (unbuffered and 500 m buffered), against fair inner-CV-tuned surface temperature, land-cover linear, and Shandas et al. 2019 RF (+ coordinate-augmented RF) baselines. |
-| 2 `surface_temperature_gaps` | `surface_temperature_model.py` | Fills missing Landsat surface temperature in five cities, with a 90% interval per pixel. Tests: copied cloud shapes, 2 km blocks, the outline of the Banjarmasin gap, and a left-out city. |
+| 2 `surface_temperature_gaps` | `surface_temperature_model.py` | Fills missing Landsat surface temperature in five cities, with a 90% interval per pixel. Tests: copied cloud shapes, 2 km blocks, the outline of the Banjarmasin gap, and a left-out city. In the last three, LightGBM and the random forest get the training rows and map features of our model. |
 | 3 `shade_simulation` | `shade_substitute.py` | Fast substitute for SOLWEIG, tested on 1 km tiles left out of training. |
 | 3 `shade_simulation` | `planting_proposal.py` | Planting positions beside the road, for approval. It simulates nothing. |
-| 4 `air_cooling_scenarios` | `air_cooling_model.py` | Cooling per project type and district. Tests our model and InVEST on left-out blocks, and measures which input matters most. |
+| 4 `air_cooling_scenarios` | `air_cooling_model.py` | Cooling per project type and district. Tests our model, with and without position, and InVEST on left-out blocks, and measures which input matters most. The °C values use the model without position. Reads `features_v3.npz` of Task 1. |
 | 6 `project_prices` | `project_prices.py` | Turns the price table into a cost per tree or per m². |
 | 8 `tree_carbon_scenarios` | `tree_carbon_scenarios.py` | Carbon of 100 street trees after 5 and 10 years, with a ranking of the uncertain inputs. |
 | 9 `end_to_end_plan` | `castor_plan.py`, `configs/` | From candidate sites and a budget to a spending plan. A new city needs its own candidate and configuration file only. |
-| 10 `degraded_conditions` | `degraded_conditions.py` | The plan under missing inputs, refused sites and wrong assumptions. |
+| 10 `degraded_conditions` | `degraded_conditions.py` | The Task 9 allocator, a ranked list and the original plan under missing inputs, refused sites and wrong assumptions. All three replace sites and spend the money left by the same rules. |
 | 11 `budget_allocation` | `budget_allocation.py` | Our allocation against simple rules, an exact solver and NSGA-II at seven budgets. |
-| 12 `ground_truth_benchmarks` | `benchmarks.py` | Rebuilds the benchmark tables from the score tables of the other tasks. |
+| 12 `ground_truth_benchmarks` | `benchmarks.py` | Rebuilds the benchmark tables from the newest score tables of the other tasks. |
 
 Tasks 1 to 4 also have a first version, from before the issues were rewritten. The new scripts still use its outputs:
 

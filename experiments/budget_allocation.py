@@ -304,7 +304,7 @@ def run(a):
     add("exact solver", q, s, upper_bound=bound, solver_finished=done)
 
     for method, solve in (
-        ("CASTOR", lambda v: allocate(o, v, budget, polish=False)[0]),
+        ("CASTOR", lambda v: allocate(o, v, budget)[0]),
         ("greedy", lambda v: greedy(o, v, budget)),
     ):
         t0 = time.time()

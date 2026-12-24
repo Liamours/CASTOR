@@ -7,6 +7,10 @@ Four tests, each with simple methods, LightGBM and one published method:
 * ``area``: 2 km blocks without any date. Published method: random forest on
   reflectance, terrain and land cover plus interpolated residuals
   (10.1016/j.rse.2016.03.006).
+
+In the ``area``, ``shape`` and ``city`` tests LightGBM and the random forest get the
+same training rows and the same map features as our model. Their settings are chosen
+on training rows only (``GRIDS``).
 * ``shape``: the outline of the real Banjarmasin gap copied onto the other cities.
 * ``city``: one city left out of training.
 
@@ -215,15 +219,56 @@ def gbm(X, y, rng, rows=ROWS, **extra):
     return lgb.LGBMRegressor(**p).fit(X, y)
 
 
-def forest(X, y, rng, rows=40_000):
+def forest(X, y, rng, rows=40_000, trees=200, **extra):
     from sklearn.ensemble import RandomForestRegressor
+    from sklearn.impute import SimpleImputer
+    from sklearn.pipeline import make_pipeline
 
     if len(y) > rows:
         i = rng.choice(len(y), rows, replace=False)
         X, y = X.iloc[i], y[i]
     n = int(os.environ.get("CASTOR_THREADS", 8))
-    m = RandomForestRegressor(200, min_samples_leaf=3, n_jobs=n, random_state=SEED)
-    return m.fit(X.fillna(-9999), y)
+    p = {"min_samples_leaf": 3, "n_jobs": n, "random_state": SEED, **extra}
+    empty = SimpleImputer(strategy="constant", fill_value=-9999)
+    return make_pipeline(empty, RandomForestRegressor(trees, **p)).fit(X, y)
+
+
+# Settings tried for the comparison methods. The first of each list is what the
+# version of 23 December used.
+GRIDS = {
+    "lightgbm": [
+        {},
+        {"num_leaves": 127, "min_child_samples": 20},
+        {"num_leaves": 31, "min_child_samples": 200},
+        {"learning_rate": 0.02, "n_estimators": 1200},
+    ],
+    "published": [
+        {},
+        {"max_features": 0.33},
+        {"max_features": 0.33, "min_samples_leaf": 1},
+        {"max_features": 0.33, "min_samples_leaf": 10},
+    ],
+}
+TUNE_ROWS = 40_000
+
+
+def choose(folds, rng):
+    """(MAE, setting) of each comparison method with the lowest MAE on ``folds``.
+
+    ``folds`` holds (X, y, X of the check rows, y of the check rows), all of them
+    training rows of the outer test.
+    """
+    best = {}
+    for name, fit in (("lightgbm", gbm), ("published", forest)):
+        tried = []
+        for p in GRIDS[name]:
+            wrong = [
+                np.abs(fit(X, y, rng, rows=TUNE_ROWS, **p).predict(Z) - t).mean()
+                for X, y, Z, t in folds
+            ]
+            tried.append((float(np.mean(wrong)), p))
+        best[name] = min(tried, key=lambda r: r[0])
+    return best
 
 
 def idw(xy, v, target, k=12):
@@ -483,20 +528,39 @@ def fill(c, others, hide, block_m, seed, methods=True):
     r["distance"] = ctx.loc[target_rows, "value_distance"].to_numpy()
     if methods:
         r["interpolation"] = ctx.loc[target_rows, "value_near"].to_numpy()
-        s = i if len(i) <= ROWS else rng.choice(i, ROWS, replace=False)
-        Xb = pd.concat([c.X[c.basic].iloc[s], Xo[c.basic]])
-        yb = np.r_[y[s], yo]
-        r["lightgbm"] = gbm(Xb, yb, rng, rows=2 * ROWS).predict(
-            c.X[c.basic].iloc[target_rows]
-        )
-        rf = forest(Xb, yb, rng)
-        part = rng.choice(i, min(len(i), 40_000), replace=False)
-        left = y[part] - rf.predict(c.X[c.basic].iloc[part].fillna(-9999))
-        r["published"] = (
-            rf.predict(c.X[c.basic].iloc[target_rows].fillna(-9999))
-            + idw(c.xy[part], left, c.xy[target_rows])[0]
-        )
+        r["lightgbm"], r["published"] = baselines(c, others, folds, i, target_rows)
     return r
+
+
+def baselines(c, others, folds, i, target):
+    """LightGBM, and a random forest plus interpolated residuals (published method).
+
+    Both get the training rows and map features of the first step of our model. The
+    residual of a training pixel comes from a forest that did not see its block.
+    """
+    rng, y, (Xo, yo) = np.random.default_rng(SEED), c.median, others
+
+    def rows(p):
+        s = p if len(p) <= ROWS else rng.choice(p, ROWS, replace=False)
+        return pd.concat([c.X.iloc[s], Xo]), np.r_[y[s], yo]
+
+    checks = []
+    for p, q in folds[:2]:
+        q = rng.choice(q, min(len(q), 20_000), replace=False)
+        checks.append((*rows(p), c.X.iloc[q], y[q]))
+    best = choose(checks, rng)
+    log(f"{c.name}: {best}")
+    best = {k: p for k, (_, p) in best.items()}
+    tree = gbm(*rows(i), rng, rows=2 * ROWS, **best["lightgbm"])
+    left = np.full(len(y), np.nan)
+    for p, q in folds:
+        m = forest(*rows(p), rng, rows=2 * ROWS, trees=100, **best["published"])
+        left[q] = y[q] - m.predict(c.X.iloc[q])
+    m = forest(*rows(i), rng, rows=2 * ROWS, **best["published"])
+    return (
+        tree.predict(c.X.iloc[target]),
+        m.predict(c.X.iloc[target]) + idw(c.xy[i], left[i], c.xy[target])[0],
+    )
 
 
 def area(a):
@@ -506,10 +570,15 @@ def area(a):
     blocks = np.asarray(assign_spatial_block_ids(c.x[i], c.y[i], block_size_m=BLOCK_M))
     rows = []
     for n, (_, q) in enumerate(make_spatial_group_kfold(blocks, n_splits=5)):
+        part = os.path.join(a.work, f"part_area_{a.city}_{n}.pkl")
+        if os.path.exists(part):
+            rows.append(pd.read_pickle(part))
+            continue
         hide = np.zeros(len(c.x), bool)
         hide[i[q]] = True
         r = fill(c, others, hide, BLOCK_M, SEED + n)
         r["group"] = [f"{a.city}_{b}" for b in blocks[q]]
+        r.to_pickle(part)
         rows.append(r)
         log(f"area {a.city} fold {n + 1}")
     r = pd.concat(rows).assign(city=a.city)
@@ -540,6 +609,36 @@ def relative(c, columns):
     lo, hi = X.quantile(0.05), X.quantile(0.95)
     own = ((X - X.median()) / (hi - lo).clip(lower=1e-3)).clip(-3, 3)
     return pd.concat([X, own.add_prefix("own_")], axis=1)
+
+
+def city_baselines(cities, rel, take, train, test, i):
+    """LightGBM and the random forest for a left-out city, with our inputs.
+
+    The settings, and the choice between the temperature itself and its difference
+    from the ERA5 air temperature, come from leaving out one training city in turn.
+    """
+    rng = np.random.default_rng(SEED)
+
+    def rows(names, minus_air):
+        y = [cities[j].median[take[j]] - minus_air * cities[j].air for j in names]
+        return pd.concat([rel[j].iloc[take[j]] for j in names]), np.concatenate(y)
+
+    options = {}
+    for minus_air in (0, 1):
+        folds = [
+            (*rows([m for m in train if m != j], minus_air), *rows([j], minus_air))
+            for j in train
+        ]
+        options[minus_air] = choose(folds, rng)
+    out = {}
+    for name, fit in (("lightgbm", gbm), ("published", forest)):
+        minus_air = min(options, key=lambda v: options[v][name][0])
+        p = options[minus_air][name][1]
+        log(f"city {test}, {name}: minus air {minus_air}, {p}")
+        m = fit(*rows(train, minus_air), rng, rows=ROWS, **p)
+        Z = rel[test].iloc[i]
+        out[name] = m.predict(Z) + minus_air * cities[test].air
+    return out
 
 
 def city(a):
@@ -578,96 +677,17 @@ def city(a):
             p = ours([m for m in train if m != j], j)
             miss.append(np.abs(cities[j].median[take[j]] - p[take[j]]))
         half = interval(np.concatenate(miss))
-        X = pd.concat([cities[j].X[c.basic].iloc[take[j]] for j in train])
-        y = np.concatenate([cities[j].median[take[j]] for j in train])
         i = np.flatnonzero(c.known)
-        Z = c.X[c.basic].iloc[i]
+        fair = city_baselines(cities, rel, take, train, k, i)
+        y = np.concatenate([cities[j].median[take[j]] for j in train])
         r = pd.DataFrame({"pixel": i, "truth": c.median[i], "ours": pred[i]})
         r["half_width"] = half
         r["training_mean"] = y.mean()
-        r["lightgbm"] = gbm(X, y, rng).predict(Z)
-        r["published"] = forest(X, y, rng).predict(Z.fillna(-9999))
+        r["lightgbm"], r["published"] = fair["lightgbm"], fair["published"]
         g = assign_spatial_block_ids(c.x[i], c.y[i], block_size_m=BLOCK_M)
         r["group"] = [f"{k}_{v}" for v in np.asarray(g)]
         r.assign(city=k).to_pickle(os.path.join(a.work, f"result_city_{k}.pkl"))
         log(f"city {k} left out")
-
-
-def city_stack(a):
-    """Second attempt at the left-out city: a weighted mean of three models.
-
-    The weights come from the training cities only. For left-out city ``k``, each
-    training city ``j`` is predicted by models that saw neither ``k`` nor ``j``.
-    """
-    from itertools import combinations
-
-    from sklearn.linear_model import RidgeCV
-    from sklearn.pipeline import make_pipeline
-    from sklearn.preprocessing import StandardScaler
-
-    names = ["lightgbm", "published", "ours"]
-    rng = np.random.default_rng(SEED)
-    X, R, y, air = {}, {}, {}, {}
-    for k in CITIES:
-        c = City(a, k)
-        i = np.flatnonzero(c.known)
-        i = rng.choice(i, min(len(i), 25_000), replace=False)
-        R[k] = relative(c, [n for n in c.all if n != "elevation_m"]).iloc[i]
-        X[k], y[k], air[k] = c.X[c.basic].iloc[i], c.median[i], c.air
-        del c
-
-    def three(train, tests):
-        A, B = (pd.concat([d[j] for j in train]) for d in (X, R))
-        t = np.concatenate([y[j] for j in train])
-        gap = np.concatenate([y[j] - air[j] for j in train])
-        middle = B.median()
-        ridge = make_pipeline(StandardScaler(), RidgeCV(np.logspace(1, 6, 11)))
-        ridge.fit(B.fillna(middle), gap)
-        lo, hi = np.quantile(gap, [0.001, 0.999])
-        models = (
-            gbm(A, t, rng),
-            forest(A, t, rng),
-            gbm(B, gap, rng, min_child_samples=200),
-        )
-        out = {}
-        for j in tests:
-            flat = np.clip(ridge.predict(R[j].fillna(middle)), lo, hi)
-            out[j] = np.column_stack(
-                [
-                    models[0].predict(X[j]),
-                    models[1].predict(X[j].fillna(-9999)),
-                    air[j] + (flat + models[2].predict(R[j])) / 2,
-                ]
-            )
-        return out
-
-    inner = {}
-    for k, j in combinations(CITIES, 2):
-        p = three([m for m in CITIES if m not in (k, j)], [k, j])
-        inner[k, j], inner[j, k] = p[j], p[k]
-        log(f"without {k} and {j}")
-    grid = [
-        (u / 20, v / 20, 1 - (u + v) / 20) for u in range(21) for v in range(21 - u)
-    ]
-    weights = {}
-    for k in CITIES:
-        train = [j for j in CITIES if j != k]
-
-        def loss(w, k=k, train=train):
-            return np.mean(
-                [np.abs(inner[k, j] @ np.array(w) - y[j]).mean() for j in train]
-            )
-
-        w = np.array(min(grid, key=loss))
-        miss = np.concatenate([np.abs(inner[k, j] @ w - y[j]) for j in train])
-        path = os.path.join(a.work, f"result_city_{k}.pkl")
-        r = pd.read_pickle(path)
-        r["ours_second"] = r[names].to_numpy() @ w
-        r["half_width_second"] = interval(miss)
-        r.to_pickle(path)
-        weights[k] = dict(zip(names, w.round(2)))
-    save_json(stem(a) + "_city_weights.json", weights)
-    print(weights)
 
 
 def settings(a):
@@ -708,10 +728,15 @@ def settings(a):
         "difference": "95% interval from 1,000 draws of blocks (or dates)",
         "pass_bar": "MAE at least 10% below the best other method in each test, and "
         "the 90% interval covers 85 to 95%",
-        "amendment": "With the first model the left-out city test missed the bar (MAE "
-        "9.6% below LightGBM, interval too wide). One second attempt was made: a "
-        "weighted mean of LightGBM, the published method and the first model, with "
-        "weights chosen on the training cities only. Both results are reported.",
+        "comparison": "area, shape and city: LightGBM and the random forest get the "
+        "training rows and map features of our model; settings chosen on training "
+        "rows only; residuals of the forest from blocks it did not see",
+        "grids": GRIDS,
+        "amendment": "Results of 23 December were known. There the comparison methods "
+        "had fewer rows and features, and the residuals of the forest came partly "
+        "from its own training rows. Data, splits, scores, pass bar and our model are "
+        "unchanged. The second attempt at the left-out city (a weighted mean, worse "
+        "than LightGBM) is in the files of 23 December and was not repeated.",
         "prithvi": "not run: DINEOF and the random forest are the published methods",
         "seed": SEED,
         "software": {
@@ -744,7 +769,7 @@ def report(a):
         if not files:
             continue
         d = pd.concat([pd.read_pickle(p) for p in files], ignore_index=True)
-        names = [m for m in (*BASIC, "training_mean", "ours", "ours_second") if m in d]
+        names = [m for m in (*BASIC, "training_mean", "ours") if m in d]
         for where in ("all", *CITIES):
             s = d.city == where if where != "all" else np.ones(len(d), bool)
             if not s.any():
@@ -934,7 +959,6 @@ STAGES = (
     area,
     shape,
     city,
-    city_stack,
     report,
     maps,
     distances,

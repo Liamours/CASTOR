@@ -209,12 +209,13 @@ def prepare(args) -> None:
     print(json.dumps(stats, indent=2))
 
 
-def met_frame(era5_csv: str, day: str) -> pd.DataFrame:
-    """Hourly weather for 04:00-19:00 WIB of ``day`` with a UTC index, as SOLWEIG reads EPW."""
+def met_frame(era5_csv: str, day: str, hours=(4, 19)) -> pd.DataFrame:
+    """Hourly weather from the first to the last of ``hours`` (WIB) of ``day`` with a
+    UTC index, as SOLWEIG reads EPW."""
     h = pd.read_csv(era5_csv, parse_dates=["time"]).set_index("time")
-    h = h.loc[f"{day} 04:00" : f"{day} 19:00"]
+    h = h.loc[f"{day} {hours[0]:02d}:00" : f"{day} {hours[1]:02d}:00"]
     if (
-        len(h) != 16
+        len(h) != hours[1] - hours[0] + 1
         or h[["temperature_2m", "relative_humidity_2m", "shortwave_radiation"]]
         .isna()
         .any()
@@ -268,7 +269,7 @@ def run(args) -> None:
     days = settings["days"]["chosen"]
     timing = []
     for day in days:
-        met = met_frame(args.era5_csv, day)
+        met = met_frame(args.era5_csv, day, args.hours)
         solweig.read_epw = lambda _path, _met=met: (_met, {})
         start = (met.index[0]).strftime("%Y-%m-%d")
         end = (met.index[-1]).strftime("%Y-%m-%d")
@@ -573,6 +574,8 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("--settings", required=True)
     r.add_argument("--era5-csv", required=True)
+    # 7 17 is for timing only: the maps need the hours before sunrise.
+    r.add_argument("--hours", type=int, nargs=2, default=(4, 19))
     r.add_argument("--work", required=True)
     s = sub.add_parser("summarise")
     s.add_argument("--settings", required=True)

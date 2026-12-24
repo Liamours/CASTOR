@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import rasterio
 from affine import Affine
+from rasterio.crs import CRS
 from rasterio.features import rasterize
 from scipy.signal import fftconvolve
 
@@ -49,6 +50,7 @@ from castor_model.evaluation.splits import (  # noqa: E402
     assign_spatial_block_ids,
     make_spatial_group_kfold,
 )
+from surface_temperature_gaps import building_features  # noqa: E402
 
 TASK = "air_cooling_scenarios"
 SEED = 20261223
@@ -105,6 +107,8 @@ def settings(a):
             "scales": list(SCALES),
             "form": "mean of a sign-constrained linear model and a sign-constrained "
             "LightGBM, plus a Gaussian process on position for what is left",
+            "used_for_projects": "the same model without position, scored as "
+            "ours_no_position",
         },
         "independent_check": "airport station record of the same afternoon",
         "projects": f"what Rp {BUDGET / 1e9:g} billion buys of each type at the prices "
@@ -216,7 +220,9 @@ def invest(a):
 
 
 def columns():
-    return [f"{n}_{s}" for n in (*COOLER, *WARMER, *FIXED) for s in SCALES]
+    """Column names and the window of each in pixels."""
+    names = (*COOLER, *WARMER, *FIXED)
+    return {f"{n}_{s}": k for n in names for s, k in SCALES.items()}
 
 
 def signs(cols):
@@ -280,10 +286,35 @@ class Cooling:
         return out
 
 
-def survey(a):
+def load(a):
+    """Map features of this task, from the 30 m layers of Task 1.
+
+    Task 1 now names canopy cover ``canopy_share_2m`` and measures building height
+    in another way, so the height comes from the building file.
+    """
     z = np.load(a.features)
+    names = list(map(str, z["names"]))
+    grid = {
+        "height": z["mask"].shape[0],
+        "width": z["mask"].shape[1],
+        "transform": Affine(*z["transform"]),
+        "crs": CRS.from_wkt(str(z["crs"])),
+    }
+    height = building_features(a.buildings, grid)["bld_height_m"]
+    layers = {
+        n: z["X"][names.index({"canopy": "canopy_share_2m"}.get(n, n) + "_30m")]
+        for n in (*COOLER, *WARMER, *FIXED)
+        if n != "bld_height_m"
+    } | {"bld_height_m": height}
+    X = np.stack([smooth(layers[c.rsplit("_", 1)[0]], k) for c, k in columns().items()])
+    kept = {k: z[k] for k in ("mask", "transform", "crs")}
+    return {"X": X, "names": np.array(list(columns())), **kept}
+
+
+def survey(a):
+    z = load(a)
     t = pd.read_csv(a.survey_pixels)
-    X = pd.DataFrame(z["X"][:, t.row, t.col].T, columns=z["names"])[columns()]
+    X = pd.DataFrame(z["X"][:, t.row, t.col].T, columns=z["names"])[list(columns())]
     X = X.astype(float).round(DIGITS)
     ok = X.notna().all(axis=1).to_numpy()
     for d in DISTANCES:
@@ -298,7 +329,8 @@ def test(a):
     y, xy = t.air_temp_c.to_numpy(), t[["x", "y"]].to_numpy() / 1000
     blocks = np.asarray(assign_spatial_block_ids(t.x, t.y, block_size_m=BLOCK_M))
     runs = [f"d{d}_r{r}" for d in DISTANCES for r in RADII]
-    names = ("constant", "invest", "invest_elevation", "ours")
+    # The °C values per project use the model without position, so it is scored too.
+    names = ("constant", "invest", "invest_elevation", "ours", "ours_no_position")
     pred = {m: np.full(len(y), np.nan) for m in names}
     chosen = []
 
@@ -318,6 +350,8 @@ def test(a):
         pred["ours"][te] = (
             Cooling().fit(X.iloc[tr], xy[tr], y[tr]).predict(X.iloc[te], xy[te])
         )
+        cover = Cooling(position=False).fit(X.iloc[tr], xy[tr], y[tr])
+        pred["ours_no_position"][te] = cover.predict(X.iloc[te], xy[te])
         log(f"fold {k + 1}: InVEST {best}")
     rng = np.random.default_rng(SEED)
     groups = [g.to_numpy() for _, g in pd.Series(np.arange(len(y))).groupby(blocks)]
@@ -332,13 +366,18 @@ def test(a):
     for m, p in pred.items():
         r = {"method": m, "pixels": len(y), "blocks": len(groups), **score(y, p)}
         r["r2"] = 1 - ((y - p) ** 2).sum() / ((y - y.mean()) ** 2).sum()
-        if m != "ours":
-            cut = 1 - boot["ours"].rmse / boot[m].rmse
-            gain = boot["ours"].spearman - boot[m].spearman
-            r["ours_rmse_reduction"] = 1 - score(y, pred["ours"])["rmse"] / r["rmse"]
-            r["reduction_low"], r["reduction_high"] = cut.quantile([0.025, 0.975])
-            r["ours_spearman_gain"] = score(y, pred["ours"])["spearman"] - r["spearman"]
-            r["gain_low"], r["gain_high"] = gain.quantile([0.025, 0.975])
+        for best, end in (("ours", ""), ("ours_no_position", "_no_position")):
+            if m.startswith("ours"):
+                continue
+            cut = 1 - boot[best].rmse / boot[m].rmse
+            gain = boot[best].spearman - boot[m].spearman
+            top = score(y, pred[best])
+            r[f"{best}_rmse_reduction"] = 1 - top["rmse"] / r["rmse"]
+            r[f"reduction_low{end}"] = cut.quantile(0.025)
+            r[f"reduction_high{end}"] = cut.quantile(0.975)
+            r[f"{best}_spearman_gain"] = top["spearman"] - r["spearman"]
+            r[f"gain_low{end}"] = gain.quantile(0.025)
+            r[f"gain_high{end}"] = gain.quantile(0.975)
         rows.append(r)
     d = pd.DataFrame(rows)
     d.round(4).to_csv(stem(a) + "_scores.csv", index=False)
@@ -354,12 +393,12 @@ def station(a, X, t, xy, y):
     d = pd.read_csv(a.station, low_memory=False)
     d = d[d.DATE.isin(["2022-07-31T06:00:00", "2022-07-31T09:00:00"])]
     measured = d.TMP.str.split(",").str[0].astype(float) / 10
-    z = np.load(a.features)
+    z = load(a)
     tr = Affine(*z["transform"])
     to = Transformer.from_crs("EPSG:4326", "EPSG:32648", always_xy=True)
     x0, y0 = to.transform(STATION["lon"], STATION["lat"])
     col, row = (int(v) for v in ~tr * (x0, y0))
-    Xs = pd.DataFrame(z["X"][:, row, col][None], columns=z["names"])[columns()]
+    Xs = pd.DataFrame(z["X"][:, row, col][None], columns=z["names"])[list(columns())]
     Xs = Xs.astype(float).round(DIGITS)
     p = float(Cooling().fit(X, xy, y).predict(Xs, np.array([[x0, y0]]) / 1000)[0])
     near = np.hypot(t.x - x0, t.y - y0)
@@ -423,7 +462,7 @@ def projects(a):
     out, info = [], []
     for t in plan.TYPES:
         s = o[o.type == t].reset_index(drop=True)
-        q, _ = plan.allocate(s, s.cooling.to_numpy(), BUDGET, polish=False)
+        q, _ = plan.allocate(s, s.cooling.to_numpy(), BUDGET)
         lost = 0
         for i in np.flatnonzero(q):
             g = shape.get(sites.osm_id[s.site[i]])
@@ -506,7 +545,7 @@ def cooling(a):
     )
     keep = np.flatnonzero(((lab > 0) & z["mask"]).ravel())
     zone = lab.ravel()[keep]
-    cols = columns()
+    cols = list(columns())
     full = z["X"].reshape(len(z["names"]), -1)
     pick = [list(map(str, z["names"])).index(c) for c in cols]
     now = pd.DataFrame(full[pick][:, keep].T, columns=cols, dtype=float)
@@ -588,8 +627,6 @@ def cooling(a):
 
 
 def write(a, name, g, z):
-    from rasterio.crs import CRS
-
     os.makedirs(os.path.join(a.out_inference, "bandung"), exist_ok=True)
     with rasterio.open(
         os.path.join(a.out_inference, "bandung", name),
@@ -801,7 +838,8 @@ def main():
     p.add_argument("stage", choices=[f.__name__ for f in STAGES])
     p.add_argument("--city", default="bandung", choices=list(first.CITIES))
     p.add_argument("--first-work", help="work folder of air_cooling_scenarios.py")
-    p.add_argument("--features", help="features.npz of air_temperature_model.py")
+    p.add_argument("--features", help="features_v3.npz of air_temperature_model.py")
+    p.add_argument("--buildings", help="open_buildings_2023_bandung_4m.tif")
     p.add_argument("--survey-pixels", help="pixel_table_af.csv")
     p.add_argument("--station", help="hourly station file (NOAA ISD, CSV)")
     p.add_argument("--config", help="plan configuration of Task 9")

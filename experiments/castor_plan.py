@@ -10,7 +10,9 @@ times area, in m2), not a temperature. Carbon is reported separately in t C.
 
 ``allocate`` prices money with a Lagrange multiplier: at a given price each site
 takes its best project or none. Bisection finds the price that spends the budget,
-and a small exact problem on the sites near break-even uses the money left over.
+and the money left over goes to unused sites, best value per rupiah first. Equal
+sites are taken in the order of the candidate table, so every computer gives the
+same plan.
 """
 
 from __future__ import annotations
@@ -27,8 +29,6 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 
 TYPES = ("street_trees", "depave_parking", "green_roof")
 GROUPS = ("unit_cost_rp", "site_cost_rp", "unit_cooling", "unit_carbon_t")
-CORE = 400
-NODES = 2000
 CANOPY_DEFAULT = 0.2
 FILLED_LIMIT = 0.5
 
@@ -151,9 +151,7 @@ def unit_value(o, weight, scale=None):
     return (weight * o.cooling / sa + (1 - weight) * o.carbon / sb).to_numpy()
 
 
-def exact(
-    o, value, budget, time_limit=60, gap=1e-6, lower=None, upper=None, nodes=None
-):
+def exact(o, value, budget, time_limit=60, gap=1e-6, lower=None, upper=None):
     """Integer program: quantity 0 to cap, a site cost if used, one type per site.
 
     ``lower`` and ``upper`` are optional tighter limits on the quantities.
@@ -181,8 +179,7 @@ def exact(
         constraints=LinearConstraint(lhs, -np.inf, rhs),
         bounds=Bounds(np.r_[lower, lower > 0], np.r_[upper, upper > 0]),
         integrality=np.ones(2 * n),
-        options={"time_limit": time_limit, "mip_rel_gap": gap}
-        | ({"node_limit": nodes} if nodes else {}),
+        options={"time_limit": time_limit, "mip_rel_gap": gap},
     )
     if r.x is None:
         return np.zeros(n, int), np.inf, False
@@ -262,11 +259,8 @@ def fill(o, value, budget, q):
     return q
 
 
-def allocate(o, value, budget, polish=True):
-    """Near-optimal quantities and an upper bound on the best possible value.
-
-    Without ``polish`` the money left over is spent site by site instead.
-    """
+def allocate(o, value, budget):
+    """Near-optimal quantities and an upper bound on the best possible value."""
     n = len(o)
     if n == 0 or budget <= 0:
         return np.zeros(n, int), 0.0
@@ -298,18 +292,6 @@ def allocate(o, value, budget, polish=True):
     q = np.zeros(n, int)
     q[pick] = cap[pick]
     q = fill(o, value, budget, q)
-    if not polish:
-        return q, bound
-    # Reopen the sites nearest to break-even and solve them exactly. The limit is a
-    # number of steps, not seconds, so every computer gives the same plan.
-    near = np.argsort(np.abs(net) / cost)[:CORE]
-    core = np.isin(site, site[near])
-    fixed_cost = cost[(q > 0) & ~core].sum()
-    sub, _, _ = exact(o[core], value[core], budget - fixed_cost, 300, 1e-4, nodes=NODES)
-    trial = q.copy()
-    trial[core] = sub
-    if spend(o, trial) <= budget and trial @ value >= q @ value:
-        q = trial
     return q, bound
 
 
@@ -323,14 +305,14 @@ def trade_off(o, budget, steps=11):
     plans = []
     ends = {1.0: unit_value(o, 1.0), 0.0: unit_value(o, 0.0)}
     for w in np.linspace(0, 1, steps):
-        plans.append(allocate(o, unit_value(o, w), budget, polish=False)[0])
+        plans.append(allocate(o, unit_value(o, w), budget)[0])
         if 0 < w < 1:
             for first in ends:
-                q, _ = allocate(o, ends[first], w * budget, polish=False)
+                q, _ = allocate(o, ends[first], w * budget)
                 free = ~np.isin(o.site, o.site[q > 0])
                 left = budget - spend(o, q)
                 rest = ends[1 - first][free]
-                q[free] = allocate(o[free], rest, left, polish=False)[0]
+                q[free] = allocate(o[free], rest, left)[0]
                 plans.append(q)
     return plans
 
@@ -399,13 +381,13 @@ def sensitivity(sites, config, budget, weight):
     """Re-plan with one assumption at its low and high value."""
     rows = []
     base = options(sites, case(config))
-    q, _ = allocate(base, unit_value(base, weight), budget, polish=False)
+    q, _ = allocate(base, unit_value(base, weight), budget)
     ref = totals(base, q)
     for g in ("capacity", *GROUPS):
         for k in config[g]:
             for end in ("low", "high"):
                 o = options(sites, case(config, {(g, k): config[g][k][end]}))
-                x, _ = allocate(o, unit_value(o, weight), budget, polish=False)
+                x, _ = allocate(o, unit_value(o, weight), budget)
                 t = totals(o, x)
                 rows.append(
                     {

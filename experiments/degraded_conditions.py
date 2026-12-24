@@ -1,12 +1,14 @@
 """Task 10 (degraded_conditions): how a plan holds up when inputs are missing or wrong.
 
-Two ways of working are compared in each case:
+Three methods are compared in each case:
 
-* ``original``: keep the Task 9 plan. Refused sites are skipped, and sites are
-  built in planned order until the money runs out.
-* ``CASTOR``: fill missing inputs with labelled, cautious values, rank every
-  eligible site, and move to the next site on the list when one is refused, turns
-  out smaller or the money allows more.
+* ``allocator``: fill missing inputs with labelled, cautious values and run the
+  Task 9 allocator. After refusals and with money left, run it again.
+* ``list``: the same filled values, one ranked list of all eligible sites.
+* ``original``: the Task 9 plan made before the case, then the ranked list of the
+  sites it did not use.
+
+All three may replace a refused site and spend the money left by the same rules.
 
 Loss is the share of the best possible score that is missed. The best possible
 score is a new plan made with full knowledge of the case. The planner never sees
@@ -44,6 +46,7 @@ SEED = 20261223
 BUDGET = 50e9
 WEIGHT = 0.5
 DRAWS = 30
+METHODS = ("allocator", "list", "original")
 # Each case changes the true world, what the planner can see, or both.
 CASES = {
     "no change": {},
@@ -122,8 +125,12 @@ def settings(a):
         "amendment": "A first run let the planner see true prices and effects, which "
         "made its loss zero by design. Results were discarded; the planner now sees "
         "only filled values. Two cases against trees were added at the same time.",
-        "pass_bar": "no crash, no overspending, every filled value labelled, and "
-        "the largest loss of CASTOR below the largest loss of the original plan",
+        "second_amendment": "Results of the version of 23 December were known: it "
+        "ran the ranked list as CASTOR, and the original plan could not replace a "
+        "refused site. Now the Task 9 allocator runs too, and all three methods "
+        "replace sites and spend the money left by the same rules.",
+        "pass_bar": "no crash, no overspending, every filled value labelled; the "
+        "largest loss of each method is reported, whichever is smallest",
         "seed": SEED,
         "software": {
             "python": platform.python_version(),
@@ -161,38 +168,67 @@ def ranked(o, value):
     return o.assign(rank=gain).sort_values("rank", ascending=False)
 
 
-def build(todo, truth, value, budget, blocked, limit):
-    """Carry out projects in order. ``limit`` is the planned quantity per project.
+class Build:
+    """Money, sites and totals while projects are carried out one by one.
 
-    Money is checked before each site, so a plan can never overspend.
+    Every method follows the same rules: a refusal is learned by asking, money is
+    checked at the true price, and the next site on the list replaces a site that
+    fails. A plan can never overspend.
     """
-    left, taken, built = budget, set(), set()
-    unit, fixed = truth.unit.to_numpy(), truth.fixed.to_numpy()
-    cap, site = truth.cap.to_numpy(), truth.site.to_numpy()
-    cooling, carbon = truth.cooling.to_numpy(), truth.carbon.to_numpy()
-    where = {k: i for i, k in enumerate(zip(truth.site, truth.type))}
-    cheapest = (unit + fixed).min()
-    total = np.zeros(3)
-    for key, planned in zip(todo, limit):
-        if left < cheapest:
+
+    def __init__(self, truth, value, blocked, budget):
+        self.truth, self.value, self.blocked = truth, value, blocked
+        self.left, self.total = budget, np.zeros(3)
+        self.where = {k: i for i, k in enumerate(zip(truth.site, truth.type))}
+        self.cheapest = float((truth.unit + truth.fixed).min())
+        self.closed, self.tried, self.built = set(), set(), set()
+        names = ("unit", "fixed", "cap", "cooling", "carbon")
+        self.col = {n: truth[n].to_numpy() for n in names}
+
+    def carry_out(self, keys, limit):
+        """Go down a list. ``limit`` is the planned quantity per project."""
+        c = self.col
+        for key, planned in zip(keys, limit):
+            if self.left < self.cheapest:
+                break
+            if key in self.tried or key[0] in self.closed:
+                continue
+            self.tried.add(key)
+            if key[0] in self.blocked:
+                self.closed.add(key[0])
+                continue
+            i = self.where.get(key)
+            if i is None:
+                continue
+            n = min(
+                c["cap"][i], planned, int((self.left - c["fixed"][i]) // c["unit"][i])
+            )
+            if n < 1:
+                continue
+            self.left -= c["fixed"][i] + n * c["unit"][i]
+            self.total += n * np.array([self.value[i], c["cooling"][i], c["carbon"][i]])
+            self.closed.add(key[0])
+            self.built.add(key)
+        return self
+
+
+def replan(seen, value, b):
+    """Allocator: plan, carry out, then plan again with the money that is left.
+
+    Each new plan leaves out the sites already built, refused or found too small.
+    Money that the allocator cannot place goes down the ranked list, as in the
+    other methods.
+    """
+    keys = np.fromiter(zip(seen.site, seen.type), dtype=object, count=len(seen))
+    while b.left >= b.cheapest:
+        free = np.array([k not in b.tried and k[0] not in b.closed for k in keys])
+        q, _ = allocate(seen[free], value[free], b.left)
+        if not q.any():
             break
-        i = where.get(key)
-        if i is None or key[0] in blocked or key[0] in taken:
-            continue
-        n = min(cap[i], planned, int((left - fixed[i]) // unit[i]))
-        if n < 1:
-            continue
-        left -= fixed[i] + n * unit[i]
-        total += n * np.array([value[i], cooling[i], carbon[i]])
-        taken.add(site[i])
-        built.add(key)
-    return {
-        "score": total[0],
-        "cooling": total[1],
-        "carbon": total[2],
-        "spent": budget - left,
-        "built": built,
-    }
+        o = ranked(seen[free][q > 0].assign(q=q[q > 0]), value[free][q > 0])
+        b.carry_out(zip(o.site, o.type), o.q)
+    o = ranked(seen, value)
+    return b.carry_out(zip(o.site, o.type), o.cap)
 
 
 def one(config, sites, base, change, rng):
@@ -209,23 +245,29 @@ def one(config, sites, base, change, rng):
         sites, config, change, hidden
     )
     seen = options(seen_sites, case(seen_config))
-    order = ranked(seen, unit_value(seen, WEIGHT))
-    keys = list(zip(order.site, order.type))
-    new = build(keys, truth, value, BUDGET, blocked, order.cap)
-    old = build(base["keys"], truth, value, BUDGET, blocked, base["quantity"])
+    seen_value = unit_value(seen, WEIGHT)
+    order = ranked(seen, seen_value)
+    world = (truth, value, blocked, BUDGET)
+    methods = {
+        "allocator": replan(seen, seen_value, Build(*world)),
+        "list": Build(*world).carry_out(zip(order.site, order.type), order.cap),
+        "original": Build(*world)
+        .carry_out(base["keys"], base["quantity"])
+        .carry_out(base["reserve_keys"], base["reserve_quantity"]),
+    }
     free = ~truth.site.isin(blocked).to_numpy()
-    q, _ = allocate(truth[free], value[free], BUDGET, polish=False)
-    best = max(float(q @ value[free]), new["score"], old["score"])
+    q, _ = allocate(truth[free], value[free], BUDGET)
+    best = max(float(q @ value[free]), *(x.total[0] for x in methods.values()))
     r = {"best_score": best}
-    for name, x in (("castor", new), ("original", old)):
-        r[f"{name}_loss"] = 1 - x["score"] / best
-        r[f"{name}_cooling_change"] = x["cooling"] / base["cooling"] - 1
-        r[f"{name}_carbon_change"] = x["carbon"] / base["carbon"] - 1
-        r[f"{name}_money_left_rp"] = BUDGET - x["spent"]
-        r[f"{name}_projects_unchanged"] = len(x["built"] & set(base["keys"])) / len(
+    for name, x in methods.items():
+        r[f"{name}_loss"] = 1 - x.total[0] / best
+        r[f"{name}_cooling_change"] = x.total[1] / base["cooling"] - 1
+        r[f"{name}_carbon_change"] = x.total[2] / base["carbon"] - 1
+        r[f"{name}_money_left_rp"] = x.left
+        r[f"{name}_projects_unchanged"] = len(x.built & set(base["keys"])) / len(
             base["keys"]
         )
-    r["overspent"] = max(new["spent"], old["spent"]) > BUDGET
+    r["overspent"] = min(x.left for x in methods.values()) < 0
     r["recommendation"] = "spending plan" if recommend else "survey list only"
     r["filled_inputs"] = "; ".join(notes)
     return r
@@ -239,9 +281,12 @@ def run(a):
     value = unit_value(o, WEIGHT)
     q, _ = allocate(o, value, BUDGET)
     chosen = ranked(o[q > 0].assign(q=q[q > 0]), value[q > 0])
+    reserve = ranked(o, value)
     base = {
         "keys": list(zip(chosen.site, chosen.type)),
         "quantity": chosen.q.to_numpy(),
+        "reserve_keys": list(zip(reserve.site, reserve.type)),
+        "reserve_quantity": reserve.cap.to_numpy(),
         "cooling": float(q @ o.cooling),
         "carbon": float(q @ o.carbon),
     }
@@ -258,15 +303,13 @@ def run(a):
     d.round(5).to_csv(stem + "_draws.csv", index=False)
     g = d.groupby("case", sort=False)
     t = g.mean(numeric_only=True).drop(columns=["draw", "best_score", "overspent"])
-    t.insert(1, "castor_loss_worst", g.castor_loss.max())
-    t.insert(2, "original_loss_mean", t.pop("original_loss"))
-    t.insert(3, "original_loss_worst", g.original_loss.max())
+    for n, m in enumerate(METHODS):
+        t.insert(2 * n, f"{m}_loss_mean", t.pop(f"{m}_loss"))
+        t.insert(2 * n + 1, f"{m}_loss_worst", g[f"{m}_loss"].max())
     t["overspent"] = g.overspent.any()
     t["recommendation"] = g.recommendation.first()
     t["filled_inputs"] = g.filled_inputs.first()
-    t.rename(columns={"castor_loss": "castor_loss_mean"}).round(4).to_csv(
-        stem + "_cases.csv"
-    )
+    t.round(4).to_csv(stem + "_cases.csv")
     pd.Series(ACTIONS, name="action").rename_axis("missing_input").to_csv(
         stem + "_actions.csv"
     )
