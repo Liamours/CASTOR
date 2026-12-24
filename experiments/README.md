@@ -16,6 +16,7 @@ Each task has its own script. The scripts read the shared `ESCAPE-UI/data/` inpu
 | 10 `degraded_conditions` | `degraded_conditions.py` | The Task 9 allocator, a ranked list and the original plan under missing inputs, refused sites and wrong assumptions. All three replace sites and spend the money left by the same rules. |
 | 11 `budget_allocation` | `budget_allocation.py` | Our allocation against simple rules, an exact solver and NSGA-II at seven budgets. |
 | Extra `planning_interactions` | `planning_interactions.py` | Harder planning test: cooling depends on nearby tree cover and residents, and its true curve is unknown. Needs `numba`. |
+| Extra `uncertain_prices` | `uncertain_prices.py` | A fixed plan with a reserve, a staged plan and a ranked list when prices are uncertain. |
 | Extra `changing_conditions` | `changing_conditions.py` | The Bandung plan after a drought, a wetter year, a fire that removes sites, and with new project types. |
 | 12 `ground_truth_benchmarks` | `benchmarks.py` | Rebuilds the benchmark tables from the newest score tables of the other tasks. |
 
