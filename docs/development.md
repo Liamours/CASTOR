@@ -30,7 +30,7 @@ For model work, install the corresponding group in a compatible environment and 
 ## Tests
 
 ```sh
-uv run --no-project --python 3.12 --with numpy --with scipy python -m unittest discover -s tests -v
+uv run --no-project --python 3.12 --with numpy --with scipy --with pandas python -m unittest discover -s tests -v
 ```
 
 The tests construct arrays and logical states in memory. [Screening tests](../tests/test_screening.py) check tie allocation, overlap bounds and missing draws. [Placement tests](../tests/test_placement.py) exercise incomplete evidence and capacity limits. [Evaluation tests](../tests/test_evaluation.py) check spatial separation and temporal order. They require neither field records nor trained models.

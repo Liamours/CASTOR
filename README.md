@@ -29,7 +29,7 @@ From the repository root, use Python 3.12 and uv to check the core imports and r
 ```sh
 export PYTHONPATH="$PWD/src"
 uv run --no-project --python 3.12 --with numpy --with scipy python tools/check_environment.py
-uv run --no-project --python 3.12 --with numpy --with scipy python -m unittest discover -s tests
+uv run --no-project --python 3.12 --with numpy --with scipy --with pandas python -m unittest discover -s tests
 ```
 
 For a first analysis, start with [two aligned score vectors](docs/screening.md#comparing-shortlists). For an inspection study, start with the [evidence contract](docs/placement.md#evidence-contract). The [development guide](docs/development.md) covers spatial libraries and optional model dependencies.
