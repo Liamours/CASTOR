@@ -1,0 +1,154 @@
+{
+  "city": "makassar",
+  "seed": 20261223,
+  "horizon_years": 10,
+  "drop_districts": [],
+  "units": {
+    "street_trees": "tree",
+    "depave_parking": "m2",
+    "green_roof": "m2"
+  },
+  "capacity": {
+    "plantable_share_of_street": {
+      "low": 0.25,
+      "middle": 0.5,
+      "high": 0.75,
+      "status": "assumption",
+      "source": "road width and utilities are not in the data"
+    },
+    "tree_spacing_m": {
+      "low": 12,
+      "middle": 10,
+      "high": 8,
+      "status": "assumption",
+      "source": "one row of trees"
+    },
+    "share_of_parking_area": {
+      "low": 0.25,
+      "middle": 0.5,
+      "high": 0.75,
+      "status": "assumption",
+      "source": "part of the parking stays in use"
+    },
+    "share_of_roof_area": {
+      "low": 0.3,
+      "middle": 0.6,
+      "high": 0.8,
+      "status": "assumption",
+      "source": "roof strength is not checked"
+    },
+    "grounds_share_for_trees": {
+      "low": 0.1,
+      "middle": 0.2,
+      "high": 0.3,
+      "status": "assumption",
+      "source": "use of public grounds is not known"
+    },
+    "grounds_share_for_depaving": {
+      "low": 0.05,
+      "middle": 0.1,
+      "high": 0.2,
+      "status": "assumption",
+      "source": "use of public grounds is not known"
+    },
+    "ground_per_tree_m2": {
+      "low": 80,
+      "middle": 50,
+      "high": 40,
+      "status": "assumption",
+      "source": "crown space on public grounds"
+    }
+  },
+  "unit_cost_rp": {
+    "street_trees": {
+      "low": 442648,
+      "middle": 1317305,
+      "high": 3536633,
+      "status": "borrowed from Bandung; decree prices, assumed quantities",
+      "source": "Task 6 (project_prices.py): planting a 5-7 cm tree, pit, two years of dry-season watering, feeding and pruning for ten years"
+    },
+    "depave_parking": {
+      "low": 128544,
+      "middle": 330854,
+      "high": 578008,
+      "status": "borrowed from Bandung; decree prices, assumed quantities",
+      "source": "Task 6 (project_prices.py): break 8 cm concrete, haul, topsoil, turf, watering, mowing and feeding for ten years; paving removal has no price of its own"
+    },
+    "green_roof": {
+      "low": 328303,
+      "middle": 478149,
+      "high": 1539472,
+      "status": "borrowed from Bandung; decree prices, assumed quantities",
+      "source": "Task 6 (project_prices.py): membrane, geotextile, topsoil, turf and care for ten years; no drainage layer or strengthening"
+    }
+  },
+  "site_cost_rp": {
+    "street_trees": {
+      "low": 500000,
+      "middle": 2000000,
+      "high": 5000000,
+      "status": "borrowed from Bandung; assumption",
+      "source": "survey, permits, utility check"
+    },
+    "depave_parking": {
+      "low": 2000000,
+      "middle": 5000000,
+      "high": 10000000,
+      "status": "borrowed from Bandung; assumption",
+      "source": "survey, permits, drainage design"
+    },
+    "green_roof": {
+      "low": 5000000,
+      "middle": 15000000,
+      "high": 50000000,
+      "status": "borrowed from Bandung; assumption",
+      "source": "roof strength check"
+    }
+  },
+  "unit_cooling": {
+    "street_trees": {
+      "low": 2.57,
+      "middle": 5.14,
+      "high": 9.0,
+      "status": "borrowed from Bandung; model plus assumption",
+      "source": "InVEST capacity change 0.449 per m2 (Task 4) x crown 10, 20, 35 m2 at year 10 (assumption) x survival 0.573 (Task 7)"
+    },
+    "depave_parking": {
+      "low": 0.072,
+      "middle": 0.144,
+      "high": 0.296,
+      "status": "borrowed from Bandung; model",
+      "source": "InVEST capacity change built-up to grass (Task 4); high value is half trees"
+    },
+    "green_roof": {
+      "low": 0.0,
+      "middle": 0.054,
+      "high": 0.108,
+      "status": "borrowed from Bandung; model",
+      "source": "InVEST capacity change built-up to green roof (Task 4)"
+    }
+  },
+  "unit_carbon_t": {
+    "street_trees": {
+      "low": 0.0189,
+      "middle": 0.0741,
+      "high": 0.2228,
+      "status": "borrowed from Bandung; model",
+      "source": "Task 8 species model, year 10, per planted tree"
+    },
+    "depave_parking": {
+      "low": 0.0,
+      "middle": 0.0,
+      "high": 0.00178,
+      "status": "borrowed from Bandung; literature",
+      "source": "Task 7: Singapore lawns, near balance; high is soil storage only"
+    },
+    "green_roof": {
+      "low": 0.0,
+      "middle": 0.00092,
+      "high": 0.00154,
+      "status": "borrowed from Bandung; literature",
+      "source": "Task 7: Berlin roof, temperate"
+    }
+  }
+}
