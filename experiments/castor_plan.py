@@ -135,12 +135,15 @@ def options(sites, p):
     o["cost"] = o["fixed"] + o["unit"] * o["cap"]
     o["surface"] = sites["surface_temp_median_c"].to_numpy()[o["site"]]
     o["district"] = sites["district"].to_numpy()[o["site"]]
+    # Residents near a site (residents.py). Without the column every site counts equally.
+    near = sites["residents_near"] if "residents_near" in sites else pd.Series(1.0, sites.index)
+    o["residents"] = near.to_numpy(float)[o["site"]]
     return o
 
 
 def scales(o):
     """Full-capacity totals, used to put cooling and carbon on one scale."""
-    top = o.assign(a=o.cap * o.cooling, b=o.cap * o.carbon).groupby("site")[["a", "b"]]
+    top = o.assign(a=o.cap * o.cooling * o.residents, b=o.cap * o.carbon).groupby("site")[["a", "b"]]
     a, b = top.max().sum()
     return max(a, 1e-9), max(b, 1e-9)
 
@@ -148,7 +151,7 @@ def scales(o):
 def unit_value(o, weight, scale=None):
     """Value per unit when cooling has ``weight`` and carbon the rest."""
     sa, sb = scale or scales(o)
-    return (weight * o.cooling / sa + (1 - weight) * o.carbon / sb).to_numpy()
+    return (weight * o.cooling * o.residents / sa + (1 - weight) * o.carbon / sb).to_numpy()
 
 
 def exact(o, value, budget, time_limit=60, gap=1e-6, lower=None, upper=None):
@@ -347,6 +350,7 @@ def totals(o, q, districts=None):
         "spent_rp": spend(o, q),
         "sites": int((q > 0).sum()),
         "cooling_index_m2": float(cool.sum()),
+        "resident_cooling": float(cool @ o.residents.to_numpy()),
         "carbon_t": float(carb.sum()),
         "districts_served": int((by > 0).sum()),
         "gini_cooling": gini(by),
@@ -470,6 +474,8 @@ def main():
     plan["cost_rp"] = (x.fixed + x.unit * q[used]).round().to_numpy()
     plan["cooling_index_m2"] = (x.cooling * q[used]).to_numpy()
     plan["carbon_t"] = (x.carbon * q[used]).to_numpy()
+    if "residents_near" in sites:
+        plan["residents_near"] = x.residents.to_numpy()
 
     rng = np.random.default_rng(config["seed"])
     sims = []

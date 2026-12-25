@@ -462,7 +462,9 @@ def projects(a):
     out, info = [], []
     for t in plan.TYPES:
         s = o[o.type == t].reset_index(drop=True)
-        q, _ = plan.allocate(s, s.cooling.to_numpy(), BUDGET)
+        # Within one type, cooling and carbon order the sites alike, unless residents count.
+        value = plan.unit_value(o, 0.5)[(o.type == t).to_numpy()]
+        q, _ = plan.allocate(s, value, BUDGET)
         lost = 0
         for i in np.flatnonzero(q):
             g = shape.get(sites.osm_id[s.site[i]])
