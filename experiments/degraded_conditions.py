@@ -7,8 +7,9 @@ Three methods are compared in each case:
 * ``list``: the same filled values, one ranked list of all eligible sites.
 * ``original``: the Task 9 plan made before the case, then the ranked list of the
   sites it did not use.
+* ``no_reserve``: the Task 9 plan alone. It may not replace a refused site.
 
-All three may replace a refused site and spend the money left by the same rules.
+The first three may replace a refused site and spend the money left by the same rules.
 
 Loss is the share of the best possible score that is missed. The best possible
 score is a new plan made with full knowledge of the case. The planner never sees
@@ -46,7 +47,7 @@ SEED = 20261223
 BUDGET = 50e9
 WEIGHT = 0.5
 DRAWS = 30
-METHODS = ("allocator", "list", "original")
+METHODS = ("allocator", "list", "original", "no_reserve")
 # Each case changes the true world, what the planner can see, or both.
 CASES = {
     "no change": {},
@@ -129,6 +130,9 @@ def settings(a):
         "ran the ranked list as CASTOR, and the original plan could not replace a "
         "refused site. Now the Task 9 allocator runs too, and all three methods "
         "replace sites and spend the money left by the same rules.",
+        "third_amendment": "25 December: rerun on the plan that counts residents. "
+        "Cases, draws and rules are unchanged. The plan without a reserve list was "
+        "added to show what the list is worth.",
         "pass_bar": "no crash, no overspending, every filled value labelled; the "
         "largest loss of each method is reported, whichever is smallest",
         "seed": SEED,
@@ -254,6 +258,7 @@ def one(config, sites, base, change, rng):
         "original": Build(*world)
         .carry_out(base["keys"], base["quantity"])
         .carry_out(base["reserve_keys"], base["reserve_quantity"]),
+        "no_reserve": Build(*world).carry_out(base["keys"], base["quantity"]),
     }
     free = ~truth.site.isin(blocked).to_numpy()
     q, _ = allocate(truth[free], value[free], BUDGET)
@@ -313,7 +318,7 @@ def run(a):
     pd.Series(ACTIONS, name="action").rename_axis("missing_input").to_csv(
         stem + "_actions.csv"
     )
-    print(t.iloc[:, :8].round(3).to_string())
+    print(t.iloc[:, :2 * len(METHODS)].round(3).to_string())
 
 
 def main():
