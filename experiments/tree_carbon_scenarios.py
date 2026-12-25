@@ -110,15 +110,21 @@ def triangular_ppf(u, tri):
 NAMES = ["species", "growth_parameters", *INPUTS]
 
 
-def species_model(u, year, species=None):
+def species_model(u, year, species=None, shares=None):
     """Added tonnes of C per 100 trees. ``u`` has one uniform column per input.
+
+    ``shares`` maps species to their share of the planted trees; the default is an equal mix.
 
     ``growth_parameters`` moves a, b and c of a species together through its a
     value; b moves the other way, because the study reports a trade-off.
     """
     v = {n: triangular_ppf(u[:, 2 + i], t) for i, (n, t) in enumerate(INPUTS.items())}
     keys = list(SPECIES)
-    if species is None:
+    if shares:
+        assert set(shares) <= set(keys) and abs(sum(shares.values()) - 1) < 1e-6
+        edges = np.cumsum([shares.get(k, 0.0) for k in keys])
+        pick = np.minimum(np.searchsorted(edges, u[:, 0], side="right"), len(keys) - 1)
+    elif species is None:
         pick = np.minimum((u[:, 0] * len(keys)).astype(int), len(keys) - 1)
     else:
         pick = np.full(len(u), keys.index(species))
@@ -157,6 +163,15 @@ def variance_shares(year, rng, n=N_DRAWS):
             }
         )
     return pd.DataFrame(rows)
+
+
+def shares_carbon(shares, year=10):
+    """Low, middle and high tonnes of C per tree for a mix; the draws of ``run`` for that year."""
+    rng = np.random.default_rng(SEED)
+    for y in YEARS:
+        u = rng.random((N_DRAWS, len(NAMES)))
+        if y == year:
+            return np.percentile(species_model(u, y, shares=shares), [5, 50, 95]) / N_TREES
 
 
 def one_at_a_time(year):

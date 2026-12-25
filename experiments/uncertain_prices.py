@@ -1,6 +1,8 @@
 """Fixed plans against a staged plan under uncertain prices (experiments/uncertain_prices-261225.md).
 
     python uncertain_prices.py REPO_EXPERIMENTS CANDIDATES OUT [DRAWS]
+
+CASTOR_CONFIG names another plan configuration than that of Bandung.
 """
 import json, os, sys
 
@@ -12,7 +14,7 @@ sys.path.insert(0, exp)
 from castor_plan import allocate, case, draw_cases, load_sites, options, prepare, unit_value
 
 B, N = 50e9, int(n[0]) if n else 500
-config = json.load(open(os.path.join(exp, "configs/bandung_plan.json")))
+config = json.load(open(os.environ.get("CASTOR_CONFIG") or os.path.join(exp, "configs/bandung_plan.json")))
 sites, config, _, _ = prepare(load_sites(candidates, config), config)
 o = options(sites, case(config))
 value = unit_value(o, 0.5)

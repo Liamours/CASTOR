@@ -1,6 +1,9 @@
-"""How the Rp 50 billion plan of Bandung changes when conditions change (Task 9 inputs, no new model).
+"""How the Rp 50 billion plan of a city changes when conditions change (Task 9 inputs, no new model).
 
     python changing_conditions.py REPO_EXPERIMENTS CANDIDATES UNIT_COSTS OUT
+
+CASTOR_CONFIG names another plan configuration. It may hold ``local_event`` and ``cooling_c`` (°C x hectare
+per 1,000 trees and per 1,000 m2).
 """
 import copy, json, os, sys
 
@@ -12,26 +15,34 @@ sys.path.insert(0, exp)
 from castor_plan import allocate, case, check, load_sites, options, prepare, scales, totals, unit_value
 
 B = 50e9
-raw = json.load(open(os.path.join(exp, "configs/bandung_plan.json")))
+raw = json.load(open(os.environ.get("CASTOR_CONFIG") or os.path.join(exp, "configs/bandung_plan.json")))
 u = pd.read_csv(unit_costs)
 u = u[(u.project_type == "street_trees") & (u.case == "middle")]
 water = u[u.item_id.str.startswith("water")].cost_rp.sum() / 2  # one dry season, per tree
 assert 0 < water < raw["unit_cost_rp"]["street_trees"]["middle"]
 
 
-def world(tree_effect=1.0, seasons=2, drop=(), cooling=None):
+def world(tree_effect=1.0, seasons=2, drop=(), cooling=None, lost_sites=(), weak_districts=None):
     """Sites and values after an event; returns options, unit values and district names."""
     c = copy.deepcopy(raw)
     c["drop_districts"] = list(drop)
     c["unit_cost_rp"]["street_trees"]["middle"] += water * (seasons - 2)
-    for g in ("unit_cooling", "unit_carbon_t"):
-        c[g]["street_trees"]["middle"] *= tree_effect
+    if weak_districts is None:
+        for g in ("unit_cooling", "unit_carbon_t"):
+            c[g]["street_trees"]["middle"] *= tree_effect
     for t, v in (cooling or {}).items():
         c["unit_cooling"][t]["middle"] = v
     s, c, _, _ = prepare(load_sites(candidates, c), c)
     # The site list is renumbered when a district is dropped; keep one key for a site.
     o = options(s, case(c))
     o["key"] = s.osm_id.to_numpy()[o.site]
+    if len(lost_sites):
+        assert set(lost_sites) <= set(s.osm_id), "a lost site is not in the candidate file"
+        o = o[~o.key.isin(set(lost_sites))].reset_index(drop=True)
+    if weak_districts is not None:
+        assert set(weak_districts) <= set(s.district), "unknown district"
+        weak = (o.district.isin(weak_districts) & (o.type == "street_trees")).to_numpy()
+        o.loc[weak, ["cooling", "carbon"]] *= tree_effect
     return o, s.district.dropna().unique()
 
 
@@ -66,8 +77,14 @@ worlds = {
     "drought or haze: more trees die, one more dry season of watering": dict(tree_effect=0.6, seasons=3),
     "wetter years: one dry season of watering less": dict(seasons=1),
     f"fire: all sites in {burnt} are lost": dict(drop=[burnt]),
-    "effect from our °C model instead of InVEST": dict(cooling={"street_trees": 1.62e-3 * 1e4, "depave_parking": 0.28e-3 * 1e4, "green_roof": 0.0}),
 }
+event = dict(raw.get("local_event") or {})
+if event:
+    worlds["local event: " + event.pop("name")] = event
+# The first °C values of Bandung are the default. A city without usable °C values sets null.
+celsius = raw.get("cooling_c", {"street_trees": 1.62, "depave_parking": 0.28})
+if celsius:
+    worlds["effect from our °C model instead of InVEST"] = dict(cooling={"green_roof": 0.0} | {t: v * 1e-3 * 1e4 for t, v in celsius.items()})
 rows = []
 for name, w in worlds.items():
     o, _ = world(**w)

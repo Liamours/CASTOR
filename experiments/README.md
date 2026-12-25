@@ -17,6 +17,9 @@ Each task has its own script. The scripts read the shared `ESCAPE-UI/data/` inpu
 | 11 `budget_allocation` | `budget_allocation.py` | Our allocation against simple rules, an exact solver and NSGA-II at seven budgets. |
 | 4 `air_cooling_scenarios` | `cooling_refit.py` | A tuned cooling model and the Shandas forest with the same inputs. The tuned model was not better. |
 | 9 `end_to_end_plan` | `residents.py` | Adds the residents near each site to the candidate file. `castor_plan.py` then counts cooling times residents. |
+| Five cities | `run_city.py` | All plan predictions of one city with its own prices, watering days and tree species, and the joined table of all cities. |
+| Five cities | `plan_costs.py`, `plan_compare.py` | Reserve, yearly funding, smaller budgets and district share. The plan against hottest areas first and against a plan without residents. |
+| Five cities | `cooling_transfer.py` | Applies the Bandung cooling model to other cities and tests it: parts of Bandung left out, old measurements and weather stations. The transfer failed. |
 | Extra `planning_interactions` | `planning_interactions.py` | Harder planning test: cooling depends on nearby tree cover and residents, and its true curve is unknown. Needs `numba`. |
 | Extra `uncertain_prices` | `uncertain_prices.py` | A fixed plan with a reserve, a staged plan and a ranked list when prices are uncertain. |
 | Extra `changing_conditions` | `changing_conditions.py` | The Bandung plan after a drought, a wetter year, a fire that removes sites, and with new project types. |
